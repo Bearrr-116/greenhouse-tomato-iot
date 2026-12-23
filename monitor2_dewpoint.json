@@ -1,0 +1,203 @@
+[
+    {
+        "id": "tomdew_tab",
+        "type": "tab",
+        "label": "監控網頁（露點版）",
+        "disabled": false,
+        "info": "網址 http://127.0.0.1:1880/monitor2 。只讀資料，不會送 Discord，也不會寫 CSV。"
+    },
+    {
+        "id": "tomdew_c1",
+        "type": "comment",
+        "z": "tomdew_tab",
+        "name": "① 收 ESP32 的資料，留最近 1 小時",
+        "info": "",
+        "x": 300,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "tomdew_mqtt",
+        "type": "mqtt in",
+        "z": "tomdew_tab",
+        "name": "收 ESP32 資料",
+        "topic": "tomato/B11356021/data",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "tomdew_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 110,
+        "wires": [
+            [
+                "tomdew_keep"
+            ]
+        ]
+    },
+    {
+        "id": "tomdew_keep",
+        "type": "function",
+        "z": "tomdew_tab",
+        "name": "整理並保留資料",
+        "func": "// 檢查資料，留最近 1 小時（360 筆）和最近 50 次風險變化\nlet d = msg.payload;\nif (typeof d === \"string\") { try { d = JSON.parse(d); } catch (e) { return null; } }\nif (!d || typeof d !== \"object\") return null;\nconst r = { ts: Date.now() };\nfor (const k of [\"t1\", \"h1\", \"t2\", \"h2\", \"light\", \"dew\", \"wet\", \"level\", \"lamp\"]) {\n    r[k] = d[k] === null ? NaN : Number(d[k]);\n    if (!Number.isFinite(r[k])) { node.warn(\"資料缺少 \" + k); return null; }\n}\nr.bright = Number(d.bright) || 0;    // 補光燈亮度，舊程式沒有這個也沒關係\nfor (const k of [\"wet1\", \"wet2\"]) r[k] = Number(d[k]) || 0;    // 上下層各自潤濕幾分鐘，舊程式沒有也沒關係\nr.level = Math.max(0, Math.min(2, Math.round(r.level)));\nconst hist = flow.get(\"dew_hist\") || [];\nconst events = flow.get(\"dew_events\") || [];\nconst last = hist[hist.length - 1];\nif (last && last.level !== r.level) {\n    events.push({ ts: r.ts, from: last.level, to: r.level, h: Math.max(r.h1, r.h2), dew: r.dew, wet: r.wet });\n}\nhist.push(r);\nflow.set(\"dew_hist\", hist.slice(-360));\nflow.set(\"dew_events\", events.slice(-50));\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 110,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "tomdew_c2",
+        "type": "comment",
+        "z": "tomdew_tab",
+        "name": "② 網頁：http://127.0.0.1:1880/monitor2",
+        "info": "",
+        "x": 300,
+        "y": 190,
+        "wires": []
+    },
+    {
+        "id": "tomdew_in1",
+        "type": "http in",
+        "z": "tomdew_tab",
+        "name": "打開網頁",
+        "url": "/monitor2",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 240,
+        "wires": [
+            [
+                "tomdew_tpl"
+            ]
+        ]
+    },
+    {
+        "id": "tomdew_tpl",
+        "type": "template",
+        "z": "tomdew_tab",
+        "name": "網頁版面設計（改這裡）",
+        "field": "payload",
+        "fieldType": "msg",
+        "format": "html",
+        "syntax": "plain",
+        "template": "<!doctype html>\r\n<html lang=\"zh-Hant\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>溫室番茄監控</title>\r\n<style>\r\n:root{color-scheme:light;\r\n/* ===== 組員改顏色看這裡 ===== */\r\n--side:#1F5134;   /* 左邊選單底色（深綠） */\r\n--side2:#2D6B45;  /* 左邊選單漸層下方顏色 */\r\n--main:#2F7D4E;   /* 主要綠色：按鈕、圖示 */\r\n--soft:#EDF6EF;   /* 淡綠色：小格子底色 */\r\n--bg:#F3F6F1;     /* 整頁底色 */\r\n--ink:#1D2A22;    /* 文字顏色 */\r\n--mut:#5F6F65;    /* 說明文字顏色 */\r\n--line:#DFE8E1;   /* 框線顏色 */\r\n--tomato:#D9402B; /* 番茄紅點綴 */\r\n/* 風險顏色，請不要改 */\r\n--g:#24704A;--org:#B8560F;--red:#C8321F;--blue:#2E7FB8}\r\n*{box-sizing:border-box;margin:0}\r\nbody{font-family:\"Microsoft JhengHei\",\"Noto Sans TC\",sans-serif;color:var(--ink);background:var(--bg);display:grid;grid-template-columns:220px 1fr;min-height:100vh;font-size:15px;line-height:1.5}\r\n\r\n/* ===== 左邊選單 ===== */\r\nnav{background:linear-gradient(180deg,var(--side) 0%,var(--side2) 100%);color:#fff;padding:22px 14px;position:sticky;top:0;height:100vh}\r\nnav h1{font-size:21px;letter-spacing:1px;padding:4px 8px 22px;margin-bottom:12px;display:flex;gap:10px;align-items:center;border-bottom:1px solid #ffffff26}\r\nnav h1 svg{width:38px;height:38px;flex:none;filter:drop-shadow(0 2px 4px #0003)}\r\nnav button{display:block;width:100%;border:0;background:none;color:#DDEBE1;font:inherit;font-size:16px;text-align:left;padding:12px 14px;border-radius:12px;cursor:pointer;margin-bottom:6px;transition:background .15s,color .15s}\r\nnav button svg{width:20px;height:20px;vertical-align:-4px;margin-right:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}\r\nnav button:hover{background:#ffffff1c;color:#fff}\r\nnav button.on{background:#fff;color:var(--side);font-weight:700;box-shadow:0 4px 12px #0002}\r\nbutton:focus-visible{outline:3px solid #F0B429;outline-offset:2px}\r\n\r\n/* ===== 主畫面 ===== */\r\nmain{padding:22px 28px 18px;min-width:0}\r\nheader{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}\r\nh2{font-size:26px;letter-spacing:1px}\r\nh3{font-size:16px;margin-bottom:12px;color:var(--ink);display:flex;align-items:center;gap:8px}\r\nh3::before{content:\"\";width:8px;height:8px;border-radius:50%;background:var(--tomato);flex:none}\r\n.ch h3::before{display:inline-block}\r\n.pill{border-radius:99px;padding:6px 15px;font-weight:700;font-size:14px;background:#fff;border:1px solid var(--line);box-shadow:0 1px 3px #0000000d}\r\n.pill.ok{color:var(--g)}.pill.bad{color:var(--red)}\r\n.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:0 2px 10px #1f513410;transition:box-shadow .2s,transform .2s}\r\n.card:hover{box-shadow:0 6px 18px #1f51341c}\r\n\r\n/* 最上面的提示訊息：整條實心大橫幅，遠遠就看得到 */\r\n.msg{display:flex;align-items:center;gap:16px;padding:22px 28px;border-radius:16px;font-weight:700;font-size:26px;letter-spacing:1px;margin-bottom:18px;color:#fff;background:#24704A;box-shadow:0 6px 18px #0000002a;border:0}\r\n.msg::before{content:\"✓\";flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#24704A;font-size:24px;font-weight:900}\r\n.msg.l1{background:#D9730D}.msg.l1::before{content:\"!\";color:#D9730D}\r\n.msg.l2{background:#C8321F;animation:pulse 1.6s ease-in-out infinite}.msg.l2::before{content:\"!\";color:#C8321F}\r\n.msg.off{background:#7A8A80}.msg.off::before{content:\"…\";color:#7A8A80}\r\n@keyframes pulse{0%,100%{box-shadow:0 6px 18px #c8321f40}50%{box-shadow:0 6px 30px #c8321fa0}}\r\n@media(max-width:860px){.msg{font-size:20px;padding:16px 18px}.msg::before{width:36px;height:36px;font-size:20px}}\r\n\r\n/* 四個重點數字 */\r\n.top{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}\r\n.top .card{display:flex;gap:14px;align-items:center;padding:18px}\r\n.ic{flex:none;width:50px;height:50px;border-radius:14px;background:var(--soft);display:grid;place-items:center}\r\n.ic svg{width:26px;height:26px;fill:none;stroke:var(--main);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}\r\n.top small,.t small{color:var(--mut);display:block;font-size:14px}\r\n.top b{font-size:27px;display:block;line-height:1.3;font-variant-numeric:tabular-nums}\r\n.l0 b{color:var(--g)}.l1 b{color:var(--org)}.l2 b{color:var(--red)}\r\n.card.l0{background:#F1F9F3;border-color:#CBE6D2}.card.l0 .ic{background:#DDF0E2}.card.l0 .ic svg{stroke:var(--g)}\r\n.card.l1{background:#FFF5EA;border-color:#F6D7B5}.card.l1 .ic{background:#FCE6CD}.card.l1 .ic svg{stroke:var(--org)}\r\n.card.l2{background:#FFF0ED;border-color:#F3C9C0}.card.l2 .ic{background:#FBDCD5}.card.l2 .ic svg{stroke:var(--red)}\r\n\r\n/* 中間三張卡片 */\r\n.mid{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:14px;margin-bottom:14px}\r\n.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}\r\n.t{background:var(--soft);border-radius:12px;padding:11px 14px}\r\n.t b{font-size:26px;font-variant-numeric:tabular-nums}.t i{font-style:normal;color:var(--mut);font-size:14px;margin-left:3px}\r\n.c{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.c:last-child{border:0}\r\n.c em{font-style:normal;flex:none;width:62px;text-align:center;border-radius:99px;font-size:13px;font-weight:700;padding:3px 0;background:#E6ECE8;color:#4C5A51}\r\n.c.on em{background:var(--red);color:#fff}\r\n.c span{flex:1;font-weight:700}.c small{color:var(--mut);display:block;font-size:13px;font-weight:400}\r\n.d{padding:9px 0;border-bottom:1px solid var(--line)}.d small{color:var(--mut);display:block;font-size:13px}\r\n.d b{font-size:20px}.d .n{display:inline-block;width:48px;font-size:15px;color:var(--mut)}\r\n.d.wet b{color:var(--red)}.d.soon b{color:var(--org)}\r\n.rule{margin-top:14px;background:var(--soft);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--ink)}\r\n\r\n/* 曲線圖 */\r\n.ch{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.ch h3{margin:0}\r\n.leg{display:flex;gap:18px;font-size:14px;align-items:center;color:var(--mut)}\r\n.leg i{display:inline-block;width:20px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}\r\n.sw{display:flex;background:var(--soft);padding:3px;border-radius:10px}\r\n.sw button{border:0;background:none;font:inherit;font-size:14px;padding:5px 16px;cursor:pointer;color:var(--mut);border-radius:8px}\r\n.sw button.on{background:var(--main);color:#fff;font-weight:700;box-shadow:0 2px 6px #2f7d4e40}\r\n.plot{position:relative;margin-top:8px}.plot svg{display:block;width:100%}\r\n.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 11px;font-size:13px;box-shadow:0 4px 14px #0002;white-space:nowrap;display:none}\r\n\r\n/* 表格頁 */\r\n.scroll{overflow:auto;max-height:75vh;padding:6px 8px}\r\ntable{border-collapse:collapse;width:100%}\r\nth,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}\r\nth{color:var(--mut);font-size:14px;position:sticky;top:0;background:#fff;font-weight:700}\r\ntbody tr:nth-child(even){background:#F7FAF7}tbody tr:hover{background:var(--soft)}\r\nsection[hidden]{display:none}\r\n.info{max-width:860px}.info p{margin-bottom:12px;padding:10px 14px;background:var(--soft);border-radius:12px}\r\n\r\n@media(max-width:1180px){.mid{grid-template-columns:1fr 1fr}.mid .card:first-child{grid-column:1/-1}.top{grid-template-columns:1fr 1fr}}\r\n@media(max-width:860px){body{display:block}nav{position:static;height:auto;padding:10px;display:flex;flex-wrap:wrap;gap:4px}nav h1{padding:4px;width:100%;border:0;margin:0}nav button{width:auto;padding:8px 12px;margin:0}main{padding:14px 16px}.top{grid-template-columns:1fr 1fr}.mid{grid-template-columns:1fr}.mid .card:first-child{grid-column:auto}.tiles{grid-template-columns:1fr 1fr}}\r\n</style></head><body>\r\n<nav><h1><svg viewBox=\"0 0 50 50\"><circle cx=\"25\" cy=\"25\" r=\"25\" fill=\"#fff\"/><ellipse cx=\"25\" cy=\"29\" rx=\"15\" ry=\"13\" fill=\"#D9402B\"/><path d=\"M25 17l-9 2 5 2-3 5 7-3 6 5-1-6 6-1-7-3z\" fill=\"#3F8A4B\"/></svg>溫室番茄</h1>\r\n<button data-v=\"home\" class=\"on\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11l9-8 9 8v10H3zM9 21v-7h6v7\"/></svg>總覽</button><button data-v=\"hist\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5h16M4 12h16M4 19h16M9 5v14\"/></svg>量測紀錄</button><button data-v=\"ev\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3l10 18H2zM12 10v5M12 18v.01\"/></svg>風險紀錄</button><button data-v=\"info\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7v.01\"/></svg>判斷規則</button></nav>\r\n<main><header><h2 id=\"ttl\">總覽</h2><span class=\"pill bad\" id=\"conn\">連線中…</span></header>\r\n<section id=\"home\">\r\n<div class=\"msg off\" id=\"msg\">等待資料…請確認板子有連上網路</div>\r\n<div class=\"top\"><div class=\"card\" id=\"cLv\"><span class=\"ic\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 2l8 3v6c0 5-3.500 9-8 11-4.500-2-8-6-8-11V5zM12 8v4M12 16v.01\"/></svg></span><div><small>風險等級</small><b id=\"lv\">－</b></div></div><div class=\"card\"><span class=\"ic\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3c4 5 7 8 7 12a7 7 0 0 1-14 0c0-4 3-7 7-12z\"/></svg></span><div><small>葉面連續潤濕</small><b id=\"wet\">－</b></div></div><div class=\"card\"><span class=\"ic\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 4H9c0-2 0-3-1-4z\"/></svg></span><div><small id=\"lampN\">補光燈</small><b id=\"lamp\">－</b></div></div><div class=\"card\"><span class=\"ic\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></svg></span><div><small>最後更新</small><b id=\"ago\">－</b></div></div></div>\r\n<div class=\"mid\"><div class=\"card\"><h3>環境感測</h3><div class=\"tiles\" id=\"tiles\"></div></div>\r\n<div class=\"card\"><h3>結露時間（估計）</h3><div id=\"dew\"></div><p class=\"rule\">溫度和露點差 2°C 以內，或濕度達 90%，視為結露</p></div>\r\n<div class=\"card\"><h3>風險條件</h3><div id=\"cond\"></div><p class=\"rule\">都沒有＝低風險，一個＝中風險，兩個＝高風險</p></div></div>\r\n<div class=\"card\"><div class=\"ch\"><h3 id=\"ct\">濕度變化</h3><div class=\"leg\"><span><i style=\"background:var(--red)\"></i>上層</span><span><i style=\"background:var(--blue)\"></i>下層</span></div><div class=\"sw\"><button data-m=\"h\" class=\"on\">濕度</button><button data-m=\"t\">溫度</button><button data-m=\"d\">露點</button></div></div><div class=\"plot\" id=\"plot\"><svg id=\"svg\" role=\"img\" aria-label=\"上層和下層的變化曲線\"></svg><div class=\"tip\" id=\"tip\"></div></div></div>\r\n</section>\r\n<section id=\"hist\" hidden><div class=\"card scroll\"><table><thead><tr><th>時間</th><th>上層溫度</th><th>上層濕度</th><th>下層溫度</th><th>下層濕度</th><th>上層露點</th><th>下層露點</th><th>潤濕</th><th>光照</th><th>補光燈</th><th>風險</th></tr></thead><tbody id=\"hb\"></tbody></table></div></section>\r\n<section id=\"ev\" hidden><div class=\"card scroll\"><table><thead><tr><th>時間</th><th>變化</th><th>較濕層濕度</th><th>露點</th><th>葉面潤濕</th></tr></thead><tbody id=\"eb\"></tbody></table></div></section>\r\n<section id=\"info\" hidden><div class=\"card info\"><h3>風險怎麼判斷</h3><p><b>高濕</b>：上層或下層濕度達 85%。</p><p><b>長時間潤濕</b>：葉面連續潤濕 4 小時，示範模式縮短成 5 分鐘。溫度和露點相差 2°C 以內，或濕度達 90%，視為潤濕。</p><p><b>露點</b>：空氣降到這個溫度就會開始結露，用溫度和濕度以 Magnus 公式算出來。</p><p><b>結露時間</b>：已經結露時，顯示連續多久；還沒結露時，用最近 5 分鐘「溫度和露點差」縮小的速度，推估多久後會到 2°C。這是用氣溫估計，沒有直接量葉面溫度。</p><p>兩個都沒有是低風險，成立一個是中風險，兩個都成立是高風險。高風險要等濕度低於 80% 才解除。</p><p>系統以溫室密閉、沒有通風為前提。</p><p><b>補光燈</b>：天色越暗越亮，天亮就關，和風險判斷無關。</p><p>紀錄只留最近 1 小時，Node-RED 重開後會重新開始；完整資料在 CSV 檔。</p></div></section>\r\n</main>\r\n<script>\r\nconst WET_LIMIT=5;            // 示範模式 5 分鐘；正式模式改成 240\r\nconst OFFLINE=60;             // 超過幾秒沒有新資料，就顯示中斷\r\nconst $=i=>document.getElementById(i),LV=['低風險','中風險','高風險'];let mode='h',D=null,skew=0;\r\nconst tm=x=>new Date(x).toLocaleTimeString('zh-TW',{hour12:false});\r\ndocument.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));['home','hist','ev','info'].forEach(v=>$(v).hidden=v!==b.dataset.v);$('ttl').textContent=b.textContent;draw()});\r\ndocument.querySelectorAll('.sw button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('.sw button').forEach(x=>x.classList.toggle('on',x===b));$('ct').textContent=b.textContent+'變化';draw()});\r\n// ===== 露點和結露時間（上下層分開算）=====\r\nconst DEW_DIFF=2,WET_RH=90;   // 要跟 ESP32 程式的判斷一樣\r\nconst TREND_MIN=5;            // 用最近幾分鐘的變化來推估\r\nconst MAX_MIN=60;             // 最多推估到幾分鐘後\r\nfunction dewPoint(t,h){const g=17.62*t/(243.12+t)+Math.log(Math.max(h,1)/100);return 243.12*g/(17.62-g)}\r\nfunction dewTime(p,k){        // k：1 上層、2 下層\r\n const gap=r=>r['t'+k]-dewPoint(r['t'+k],r['h'+k]),isWet=r=>gap(r)<=DEW_DIFF||r['h'+k]>=WET_RH,e=p[p.length-1],g=gap(e);\r\n if(isWet(e)){let i=p.length-1;while(i>0&&isWet(p[i-1])&&p[i].ts-p[i-1].ts<150000)i--;\r\n  const min=e['wet'+k]||Math.floor((e.ts-p[i].ts)/60000);   // 有板子自己算的分鐘數就用板子的\r\n  return {state:'wet',gap:g,min,from:Math.min(p[i].ts,e.ts-min*60000)}}\r\n let i=p.length-1;while(i>0&&p[i].ts-p[i-1].ts<150000&&e.ts-p[i-1].ts<=TREND_MIN*60000)i--;const q=p.slice(i);\r\n if(q.length<5||e.ts-q[0].ts<60000)return {state:'wait',gap:g};\r\n const x=q.map(r=>(r.ts-e.ts)/60000),y=q.map(gap),mx=x.reduce((a,b)=>a+b)/x.length,my=y.reduce((a,b)=>a+b)/y.length;\r\n const slope=x.reduce((a,v,j)=>a+(v-mx)*(y[j]-my),0)/x.reduce((a,v)=>a+(v-mx)**2,0),min=(g-DEW_DIFF)/-slope;   // slope：每分鐘差距變化幾度\r\n return slope<-0.05&&min<=MAX_MIN?{state:'soon',gap:g,min:Math.max(1,Math.round(min)),at:e.ts+min*60000}:{state:'no',gap:g}}\r\nfunction dewRow(n,d){const hm=x=>tm(x).slice(0,5),g=`溫度和露點差 ${d.gap.toFixed(1)}°C`;\r\n const [a,b]=d.state=='wet'?[`已結露 ${d.min} 分鐘`,`${hm(d.from)} 開始，${g}`]:d.state=='soon'?[`約 ${d.min} 分鐘後結露`,`預估 ${hm(d.at)}，${g}`]:d.state=='wait'?['資料收集中',`${g}，約 1 分鐘後開始推估`]:['目前沒有結露趨勢',g];\r\n return `<div class=\"d ${d.state}\"><span class=\"n\">${n}</span><b>${a}</b><small>${b}</small></div>`}\r\nfunction tile(n,v,u){return `<div class=\"t\"><small>${n}</small><b>${v}</b><i>${u}</i></div>`}\r\nfunction cond(on,n,d){return `<div class=\"c ${on?'on':''}\"><em>${on?'成立':'未成立'}</em><span>${n}<small>${d}</small></span></div>`}\r\nfunction clock(){const c=$('conn');if(!D||!D.latest){c.className='pill bad';c.textContent=D?'還沒收到資料':'連不到 Node-RED';return false}\r\n const s=Math.max(0,Math.round((Date.now()+skew-D.latest.ts)/1000)),ok=s<=OFFLINE;$('ago').textContent=s<90?s+' 秒前':Math.round(s/60)+' 分鐘前';c.className='pill '+(ok?'ok':'bad');c.textContent=ok?'● 裝置已連線':'▲ 裝置沒有回應';return ok}\r\nfunction show(){const ok=clock(),x=D&&D.latest;if(!x){$('tiles').innerHTML=['上層溫度','上層濕度','上層露點','下層溫度','下層濕度','下層露點'].map(n=>tile(n,'－','')).join('');$('cond').innerHTML=cond(false,'高濕','等待資料')+cond(false,'長時間潤濕','等待資料');$('dew').innerHTML='<p class=\"d\">等待資料</p>';draw();return}\r\n D.hist.forEach(r=>{for(const k of [1,2])r['d'+k]=+dewPoint(r['t'+k],r['h'+k]).toFixed(1)});const n=D.hist[D.hist.length-1];\r\n $('dew').innerHTML=dewRow('上層',dewTime(D.hist,1))+dewRow('下層',dewTime(D.hist,2));$('lampN').textContent='補光燈（光照 '+x.light+'）';\r\n const h=Math.max(x.h1,x.h2),hi=h>=85,lo=x.wet>=WET_LIMIT;\r\n $('lv').textContent=LV[x.level];$('cLv').className='card l'+x.level;$('wet').textContent=x.wet+' 分鐘';$('lamp').textContent=x.lamp?(x.bright>0?'亮度 '+x.bright+'%':'開啟'):'關閉';\r\n $('msg').className='msg '+(ok?'l'+x.level:'off');$('msg').textContent=!ok?'裝置沒有回應，下面是最後一次收到的資料':x.level==2?(hi&&lo?'高風險：請開窗通風，並檢查葉面狀況':'維持高風險：濕度低於 80% 才會解除'):x.level==1?'中風險：請留意濕度，準備開窗通風':'低風險：目前環境正常，持續監測中';\r\n $('tiles').innerHTML=tile('上層溫度',x.t1.toFixed(1),'°C')+tile('上層濕度',x.h1,'%')+tile('上層露點',n.d1.toFixed(1),'°C')+tile('下層溫度',x.t2.toFixed(1),'°C')+tile('下層濕度',x.h2,'%')+tile('下層露點',n.d2.toFixed(1),'°C');\r\n $('cond').innerHTML=cond(hi,'高濕',`${x.h1>=x.h2?'上層':'下層'} ${h}%，門檻 85%`)+cond(lo,'長時間潤濕',`已連續 ${x.wet} 分鐘，門檻 ${WET_LIMIT} 分鐘`);\r\n $('hb').innerHTML=D.hist.slice().reverse().map(r=>`<tr><td>${tm(r.ts)}</td><td>${r.t1.toFixed(1)}°C</td><td>${r.h1}%</td><td>${r.t2.toFixed(1)}°C</td><td>${r.h2}%</td><td>${r.d1.toFixed(1)}°C</td><td>${r.d2.toFixed(1)}°C</td><td>${r.wet} 分</td><td>${r.light}</td><td>${r.lamp?'開':'關'}</td><td>${LV[r.level]}</td></tr>`).join('');\r\n $('eb').innerHTML=D.events.length?D.events.slice().reverse().map(r=>`<tr><td>${tm(r.ts)}</td><td>${LV[r.from]} → ${LV[r.to]}</td><td>${r.h}%</td><td>${r.dew.toFixed(1)}°C</td><td>${r.wet} 分鐘</td></tr>`).join(''):'<tr><td colspan=\"5\">目前沒有風險變化</td></tr>';draw()}\r\nlet G=null;\r\nfunction draw(){const s=$('svg'),W=$('plot').clientWidth;if(!W)return;const H=250,L=46,R=52,T=12,B=26,p=D?D.hist:[];s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.style.height=H+'px';\r\n if(p.length<2){s.innerHTML=`<text x=\"${W/2}\" y=\"${H/2}\" text-anchor=\"middle\" fill=\"#5F6F65\" font-size=\"15\">收到兩筆以上資料就會畫出曲線</text>`;G=null;return}\r\n const a=mode+'1',b=mode+'2',v=p.flatMap(r=>[r[a],r[b]]);let lo,hi;if(mode=='h'){lo=Math.max(0,Math.floor((Math.min(...v)-5)/10)*10);hi=100}else{lo=Math.floor(Math.min(...v)-1);hi=Math.ceil(Math.max(...v)+1)}\r\n const t0=p[0].ts,t1=p[p.length-1].ts,X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=q=>T+(hi-q)/(hi-lo)*(H-T-B),u=mode=='h'?'%':'°C';let o='';\r\n const st=mode=='h'?(hi-lo>50?20:10):Math.max(1,Math.ceil((hi-lo)/5));for(let q=lo;q<=hi;q+=st){const y=Y(q);o+=`<path d=\"M${L} ${y}H${W-R}\" stroke=\"#DFE8E1\"/><text x=\"${L-7}\" y=\"${y+4}\" text-anchor=\"end\" font-size=\"12\" fill=\"#5F6F65\">${q}${u}</text>`}\r\n if(mode=='h'&&lo<85)o+=`<path d=\"M${L} ${Y(85)}H${W-R}\" stroke=\"#1E2B37\" stroke-dasharray=\"5 4\"/><text x=\"${L+6}\" y=\"${Y(85)-5}\" font-size=\"12\" fill=\"#1E2B37\">高濕門檻 85%</text>`;\r\n for(let i=0;i<4;i++){const t=t0+(t1-t0)*i/3;o+=`<text x=\"${X(t)}\" y=\"${H-6}\" text-anchor=\"${i==0?'start':i==3?'end':'middle'}\" font-size=\"12\" fill=\"#5F6F65\">${tm(t)}</text>`}\r\n const ln=(k,c)=>`<path d=\"M${p.map(r=>X(r.ts).toFixed(1)+' '+Y(r[k]).toFixed(1)).join('L')}\" fill=\"none\" stroke=\"${c}\" stroke-width=\"2\" stroke-linejoin=\"round\"/>`;o+=ln(a,'#C8321F')+ln(b,'#2E7FB8');\r\n const e=p[p.length-1];let ya=Y(e[a]),yb=Y(e[b]);if(Math.abs(ya-yb)<14){const m=(ya+yb)/2,d=ya<=yb?-7:7;ya=m+d;yb=m-d}\r\n o+=`<text x=\"${W-R+7}\" y=\"${ya+4}\" font-size=\"13\" fill=\"#1E2B37\">上層</text><text x=\"${W-R+7}\" y=\"${yb+4}\" font-size=\"13\" fill=\"#1E2B37\">下層</text><path id=\"cx\" stroke=\"#5F6F65\" d=\"\"/>`;s.innerHTML=o;G={p,X,a,b,u,T,H,B,W}}\r\n$('plot').onmousemove=ev=>{if(!G)return;const x=ev.clientX-$('plot').getBoundingClientRect().left;let r=G.p[0];for(const q of G.p)if(Math.abs(G.X(q.ts)-x)<Math.abs(G.X(r.ts)-x))r=q;const c=G.X(r.ts),t=$('tip');$('cx').setAttribute('d',`M${c} ${G.T}V${G.H-G.B}`);t.style.display='block';t.innerHTML=`${tm(r.ts)}<br>上層 <b>${r[G.a]}${G.u}</b><br>下層 <b>${r[G.b]}${G.u}</b>`;t.style.top='16px';t.style.left=(c>G.W*.6?c-t.offsetWidth-12:c+12)+'px'};\r\n$('plot').onmouseleave=()=>{$('tip').style.display='none';const c=$('cx');if(c)c.setAttribute('d','')};\r\nasync function load(){try{const r=await fetch('/monitor2/api',{cache:'no-store'});if(!r.ok)throw 0;D=await r.json();skew=D.now-Date.now();show()}catch(e){const c=$('conn');c.className='pill bad';c.textContent='連不到 Node-RED';$('msg').className='msg off';$('msg').textContent='連不到 Node-RED，請確認黑色視窗有開著'}finally{setTimeout(load,3000)}}\r\nsetInterval(()=>{if(D&&$('conn').textContent!=='連不到 Node-RED')clock()},1000);addEventListener('resize',draw);show();load();\r\n</script></body></html>\r\n",
+        "output": "str",
+        "x": 390,
+        "y": 240,
+        "wires": [
+            [
+                "tomdew_out1"
+            ]
+        ]
+    },
+    {
+        "id": "tomdew_out1",
+        "type": "http response",
+        "z": "tomdew_tab",
+        "name": "",
+        "statusCode": "200",
+        "headers": {
+            "content-type": "text/html; charset=utf-8"
+        },
+        "x": 620,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "tomdew_c3",
+        "type": "comment",
+        "z": "tomdew_tab",
+        "name": "③ 網頁每 3 秒來拿一次最新資料",
+        "info": "",
+        "x": 300,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "tomdew_in2",
+        "type": "http in",
+        "z": "tomdew_tab",
+        "name": "拿資料",
+        "url": "/monitor2/api",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 370,
+        "wires": [
+            [
+                "tomdew_api"
+            ]
+        ]
+    },
+    {
+        "id": "tomdew_api",
+        "type": "function",
+        "z": "tomdew_tab",
+        "name": "最新資料和紀錄",
+        "func": "const hist = flow.get(\"dew_hist\") || [];\nmsg.payload = { now: Date.now(), latest: hist[hist.length - 1] || null, hist: hist, events: flow.get(\"dew_events\") || [] };\nmsg.headers = { \"Content-Type\": \"application/json; charset=utf-8\", \"Cache-Control\": \"no-store\" };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 370,
+        "wires": [
+            [
+                "tomdew_out2"
+            ]
+        ]
+    },
+    {
+        "id": "tomdew_out2",
+        "type": "http response",
+        "z": "tomdew_tab",
+        "name": "",
+        "statusCode": "200",
+        "headers": {},
+        "x": 620,
+        "y": 370,
+        "wires": []
+    },
+    {
+        "id": "tomdew_broker",
+        "type": "mqtt-broker",
+        "name": "broker.emqx.io（露點網頁）",
+        "broker": "broker.emqx.io",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    }
+]
