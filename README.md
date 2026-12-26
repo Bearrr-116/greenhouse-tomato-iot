@@ -45,7 +45,7 @@ DHT22 ×2、光敏電阻模組 ──▶ ESP32S ──▶ OLED、WS2812 燈條
 | 高 | 2 個 | 紅 |
 
 - 上下層各判斷一次，整體風險以較嚴重的一層為準。
-- 進入高風險後，濕度降到 80% 以下才解除，避免燈號反覆變動。
+- 進入高風險後，濕度低於 80% 才解除，避免燈號反覆變動。
 - 燈條第 2～8 顆為補光燈，只依光照控制，和風險判斷無關。
 
 ## 硬體與接線
@@ -66,7 +66,7 @@ DHT22 ×2、光敏電阻模組 ──▶ ESP32S ──▶ OLED、WS2812 燈條
 
 1. 安裝 Arduino IDE 與 ESP32 開發板套件，開發板選 `ESP32 Dev Module`。
 2. 安裝程式庫：`DHT sensor library`、`Adafruit Unified Sensor`、`Adafruit SSD1306`、`Adafruit GFX Library`、`Adafruit NeoPixel`、`PubSubClient`。
-3. 打開 `esp32/` 裡的 `tomato_main_final.ino`，填入自己的 Wi-Fi 名稱與密碼（只支援 2.4 GHz），再上傳到板子。
+3. 打開 `esp32/` 裡的 `tomato_main_stable.ino`，填入自己的 Wi-Fi 名稱與密碼（只支援 2.4 GHz），再上傳到板子。
 4. 光照數值越大代表越暗，可依現場調整 `LIGHT_START`（開始補光）和 `LIGHT_FULL`（最亮）。
 5. 示範時 `DEMO_MODE` 設為 `true`；實際使用改成 `false`，潤濕門檻會變成 4 小時。
 
@@ -87,7 +87,7 @@ DHT22 ×2、光敏電阻模組 ──▶ ESP32S ──▶ OLED、WS2812 燈條
 | `esp32/` | ESP32S 主程式與接線測試程式 |
 | `node-red/` | 主流程與監控網頁 |
 | `data/` | 測試資料 CSV |
-| `docs/` | 接線圖、實體照片、流程圖與網頁截圖 |
+| `docs/` | 接線圖與網頁截圖 |
 
 ## 測試說明
 
