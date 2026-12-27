@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "author": "歐陽品臻",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 28.8, "left": -33.56, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht1", "top": -18.9, "left": 157.8, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht2", "top": 173.1, "left": 157.8, "attrs": {} },
+    {
+      "type": "board-ssd1306",
+      "id": "oled1",
+      "top": -140.86,
+      "left": 29.03,
+      "attrs": { "i2cAddress": "0x3c" }
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr1",
+      "top": 41.6,
+      "left": -335.2,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led-strip",
+      "id": "strip1",
+      "top": 280.5,
+      "left": -240,
+      "attrs": { "pixels": "8" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "oled1:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "oled1:VCC", "esp:3V3", "red", [ "h-105.45", "v192" ] ],
+    [ "oled1:SCL", "esp:22", "green", [ "v0" ] ],
+    [ "oled1:SDA", "esp:21", "green", [ "v0" ] ],
+    [ "dht1:VCC", "esp:3V3", "red", [ "h-28.8", "v-96", "h-172.95" ] ],
+    [ "dht1:SDA", "esp:4", "green", [ "v28.8", "h-86.3", "v48" ] ],
+    [ "dht1:GND", "esp:GND.3", "black", [ "v0" ] ],
+    [ "dht2:VCC", "esp:3V3", "red", [ "h-57.6", "v-297.6", "h-144.15" ] ],
+    [ "dht2:SDA", "esp:16", "green", [ "v19.2", "h-38.3", "v-144" ] ],
+    [ "dht2:GND", "esp:GND.3", "black", [ "h48", "v-172.8" ] ],
+    [ "ldr1:VCC", "esp:3V3", "red", [ "h124.8" ] ],
+    [ "ldr1:GND", "esp:GND.1", "black", [ "v-0.4", "h76.8", "v115.2" ] ],
+    [ "ldr1:AO", "esp:34", "green", [ "v-0.7", "h124.65" ] ],
+    [ "strip1:VDD", "esp:5V", "red", [ "v-38.4", "h307.05" ] ],
+    [ "strip1:DIN", "esp:26", "green", [ "h-28.8", "v-134.8" ] ],
+    [ "strip1:VSS", "esp:GND.1", "black", [ "h-9.6", "v-106.4" ] ]
+  ],
+  "dependencies": {}
+}
