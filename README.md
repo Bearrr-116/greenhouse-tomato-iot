@@ -107,4 +107,4 @@ DHT22 ×2、光敏電阻模組 ──▶ ESP32S ──▶ OLED、WS2812 燈條
 
 ## 成果影片
 
-待補
+[溫室番茄成果影片](https://youtu.be/cRM6jPKLu9g)
